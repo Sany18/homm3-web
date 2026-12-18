@@ -1,0 +1,29 @@
+[
+  {
+    "id": "HMM3 bug 005",
+    "url": "https://trello.com/c/CgOem7D8",
+    "state": "open",
+    "title": {
+      "uk": "Недороблені анімації на екрані статистики.",
+      "en": "Unfinished animations on the statistics screen."
+    }
+  },
+  {
+    "id": "HMM3 bug 011",
+    "url": "https://trello.com/c/O5SbMubP",
+    "state": "open",
+    "title": {
+      "uk": "Немає відеороликів (вступ і кінцівки).",
+      "en": "In-game videos (intro and endings) are missing."
+    }
+  },
+  {
+    "id": "HMM3 bug 012",
+    "url": "https://trello.com/c/XBC0Vxag",
+    "state": "open",
+    "title": {
+      "uk": "Одного разу зникли іконки курсора; кроків для повтору поки немає.",
+      "en": "Cursor icons disappeared once; no repro steps yet."
+    }
+  }
+]

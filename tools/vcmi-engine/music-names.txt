@@ -1,0 +1,57 @@
+AITheme0.ogg
+AITHEME1.ogg
+AITHEME2.ogg
+BladeABCampaign.ogg
+BladeDBCampaign.ogg
+BladeDSCampaign.ogg
+BladeFLCampaign.ogg
+BladeFWCampaign.ogg
+BladePFCampaign.ogg
+CampainMusic01.ogg
+CampainMusic02.ogg
+CampainMusic03.ogg
+CampainMusic04.ogg
+CampainMusic05.ogg
+CampainMusic06.ogg
+CampainMusic07.ogg
+CampainMusic08.ogg
+CampainMusic09.ogg
+CampainMusic10.ogg
+CampainMusic11.ogg
+COMBAT01.ogg
+COMBAT02.ogg
+COMBAT03.ogg
+COMBAT04.ogg
+CstleTown.ogg
+Defend Castle.ogg
+DIRT.ogg
+DUNGEON.ogg
+ElemTown.ogg
+EvilTheme.ogg
+FortressTown.ogg
+GoodTheme.ogg
+GRASS.ogg
+InfernoTown.ogg
+LAVA.ogg
+LoopLepr.ogg
+Lose Campain.ogg
+LoseCastle.ogg
+LoseCombat.ogg
+MAINMENU.ogg
+necroTown.ogg
+NeutralTheme.ogg
+RAMPART.ogg
+Retreat Battle.ogg
+ROUGH.ogg
+SAND.ogg
+SecretTheme.ogg
+SNOW.ogg
+StrongHold.ogg
+Surrender Battle.ogg
+SWAMP.ogg
+TowerTown.ogg
+UltimateLose.ogg
+Underground.ogg
+WATER.ogg
+Win Battle.ogg
+Win Scenario.ogg

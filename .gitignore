@@ -1,0 +1,6 @@
+homm-3/data
+homm-3/vcmi/en.data
+homm-3/vcmi/uk.data*
+homm-3/vcmi/ru.data*
+.DS_Store
+__pycache__/

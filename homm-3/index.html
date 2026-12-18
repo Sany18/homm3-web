@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="icon" href="icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="theme-color" content="#000000">
+  <title>Heroes of Might and Magic III — AlterSpace Web Port</title>
+  <link rel="stylesheet" href="vcmi-launcher.css">
+  <link rel="stylesheet" href="loader.css">
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+    /* The launcher's own window (file picker, config) is never shown: the page drives it, see the script below. */
+    #app { background: #000; }
+    #app .window { display: none !important; }
+    #save-toast { z-index: 7; }
+    #floating { position: fixed; right: 10px; top: 10px; z-index: 6; }
+    #menubtn { width: 38px; height: 38px; border: 0; border-radius: 8px; background: rgba(20,17,12,.55); color: #ff6b35; font-size: 20px;
+      cursor: pointer; opacity: .35; transition: opacity .15s; line-height: 38px; text-align: center; padding: 0; }
+    #menubtn:hover, #floating.open #menubtn { opacity: 1; background: rgba(30,26,18,.85); }
+    :fullscreen #menubtn { opacity: .15; }
+    :fullscreen #menubtn:hover, :fullscreen #floating.open #menubtn { opacity: 1; }
+    #menu { display: none; position: absolute; right: 0; top: 46px; min-width: 230px; padding: 4px; border-radius: 8px;
+      background: rgba(20,17,12,.94); box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+    #floating.open #menu { display: block; }
+    #menu button { display: block; width: 100%; padding: 9px 12px; border: 0; border-radius: 6px; background: transparent; color: #e7ebf2;
+      font: 14px/1.2 "Segoe UI", Tahoma, Geneva, Verdana, sans-serif; text-align: left; cursor: pointer; }
+    #menu button:hover { background: rgba(255,107,53,.18); }
+    #menu button[hidden] { display: none; }
+    #floating[hidden] { display: none; }
+    #crash-notice { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 6; display: flex; flex-wrap: wrap;
+      align-items: center; gap: 10px; width: max-content; max-width: min(640px, calc(100vw - 32px)); box-sizing: border-box; padding: 12px 14px;
+      border-radius: 8px; background: rgba(20,17,12,.94); box-shadow: 0 6px 20px rgba(0,0,0,.5); color: #e7ebf2;
+      font: 14px/1.35 "Segoe UI", Tahoma, Geneva, Verdana, sans-serif; }
+    #crash-notice[hidden] { display: none; }
+    #crash-notice span { flex: 1 1 260px; }
+    #crash-notice button { padding: 8px 12px; border: 0; border-radius: 6px; background: rgba(255,255,255,.12); color: inherit; font: inherit; cursor: pointer; }
+    #crash-notice #crash-reload { background: #ff6b35; color: #fff; }
+    @media (prefers-reduced-motion: reduce) { #menubtn { transition: none; } }
+  </style>
+</head>
+<body>
+
+  <!-- Loading Screen (Standard AlterSpace) -->
+  <div id="loading" role="status" aria-live="polite">
+    <div class="brand">AlterSpace</div>
+    <div class="title">Heroes of Might and Magic III</div>
+    <div class="progress" id="progress" data-indeterminate="true"><i id="bar"></i></div>
+    <div class="status" id="stat">Завантаження рушія…</div>
+    <button class="retry" id="retry" type="button">Спробувати ще раз</button>
+    <a class="back" id="back" href="/homm-3/" target="_top">Назад</a>
+  </div>
+
+  <div id="save-toast" class="fixed bottom-4 right-4 bg-green-800 text-white px-6 py-3
+    rounded-lg shadow-lg transition-opacity opacity-0 duration-300 pointer-events-none hidden">
+    Saving game progress...
+  </div>
+  <div id="app-container" class="flex flex-col">
+    <div id="app"></div>
+    <div id="keyboard-container" class="simple-keyboard"></div>
+  </div>
+  <img id="keyboard" src="keyboard.png" alt="">
+
+  <!-- Floating Menu -->
+  <div id="floating" hidden>
+    <button id="menubtn" type="button" aria-haspopup="menu" aria-expanded="false">&#9776;</button>
+    <div id="menu" role="menu">
+      <button id="update" type="button" role="menuitem" hidden></button>
+      <button id="install" type="button" role="menuitem" hidden></button>
+      <button id="fsbtn" type="button" role="menuitem"></button>
+      <button id="export" type="button" role="menuitem"></button>
+      <button id="import" type="button" role="menuitem"></button>
+      <button id="clear" type="button" role="menuitem"></button>
+      <button id="exitbtn" type="button" role="menuitem"></button>
+    </div>
+  </div>
+  <!-- The engine failed but still draws (crash.js): save and reload -->
+  <div id="crash-notice" role="alert" hidden>
+    <span></span>
+    <button id="crash-reload" type="button"></button>
+    <button id="crash-close" type="button"></button>
+  </div>
+  <input type="file" id="importfile" accept=".zip,application/zip" hidden>
+
+  <script src="loader.js"></script>
+  <script>
+    // Hooks called from vcmi-launcher.js (patched bundle). Defined first: the launcher renders as soon as it runs.
+    (function () {
+      var lang = 'uk';
+      try { lang = localStorage.getItem('alter-space-lang') === 'en' ? 'en' : 'uk'; } catch (_) {}
+      var T = lang === 'uk'
+        ? { engine: 'Завантаження рушія', data: 'Завантаження файлів гри', starting: 'Запуск гри…', retry: 'Спробувати ще раз', back: 'Назад',
+            finished: 'Гру завершено', again: 'Грати знову', error: 'Помилка: ' }
+        : { engine: 'Loading engine', data: 'Downloading game files', starting: 'Starting the game…', retry: 'Try again', back: 'Back',
+            finished: 'Game over', again: 'Play again', error: 'Error: ' };
+      window.__T = T;
+      window.__lang = lang;
+      var el = document.getElementById('loading');
+      document.documentElement.lang = lang;
+      document.getElementById('retry').textContent = T.retry;
+      document.getElementById('back').textContent = T.back;
+      var loader = window.AlterLoader.attach(el, { uk: lang === 'uk' });
+      loader.set(T.engine);
+      var failed = false, running = false;
+      function fail(message) {
+        failed = true;
+        el.setAttribute('data-error', 'true');
+        el.classList.remove('hiding');
+        document.getElementById('stat').textContent = T.error + message;
+        try { window.AlterLoader.reportError('homm-3', message); } catch (_) {}
+      }
+      window.__loader = loader;
+      window.__fail = fail;
+      // The engine needs threads (SharedArrayBuffer). In-app browsers (Android WebView) ignore COOP/COEP, so say so
+      // instead of dying later with a DataCloneError.
+      if (!window.crossOriginIsolated) {
+        fail(lang === 'uk'
+          ? 'цей браузер не підтримує гру. Відкрийте сторінку в Chrome або Safari (не у вбудованому браузері застосунку).'
+          : 'this browser is not supported. Open the page in Chrome or Safari (not an in-app browser).');
+      }
+      // Loader component of the launcher: engine (wasm), then the VCMI data packs. Percent only, no sizes.
+      window.__lp = function (file, progress, error) {
+        if (failed || running) return;
+        if (error) return fail(error);
+        loader.set((/Data|Mods/.test(file || '') ? T.data + ' ' : T.engine + ' ') + '(' + (file || '') + ')', { percent: progress || 0 });
+      };
+      // Game files (six lod/snd) fetched from our CDN through the service worker cache.
+      window.__homm3Progress = function (name, loaded, total) {
+        if (failed || running) return;
+        loader.set(T.data, { loaded: loaded, total: total, percent: total > 0 ? undefined : 0 });
+      };
+      window.__homm3Error = fail;
+    })();
+  </script>
+  <script src="cheats.js"></script>
+  <script src="crash.js"></script>
+  <script type="module">
+    // The launcher (vcmi-launcher.js) fetches the engine and the game files as soon as it runs. It runs only after the
+    // worker check of loader.js: requests in flight through the old worker keep a newer one from taking over (Chrome
+    // activates a skip-waiting worker only once the active one has no fetch in flight), so the check would time out.
+    await window.AlterLoader?.workerReady;
+    await import('./vcmi-launcher.js');
+    const $ = (id) => document.getElementById(id);
+    const T = window.__T, lang = window.__lang;
+    const { store, uiSlice, getFilesDB, ZipWriter, BlobWriter, Uint8ArrayReader, ZipReader, BlobReader, Uint8ArrayWriter } = window.__homm3;
+    const loadingEl = $('loading');
+
+    const T2 = lang === 'uk'
+      ? { menu: 'Меню', install: 'Встановити як застосунок', fullscreen: 'На весь екран (F11)', exportSaves: 'Експорт збережень',
+          importSaves: 'Імпорт збережень', clear: 'Очистити кеш', exit: 'Вийти з гри',
+          update: 'Завантажити нову версію', updateAsk: 'Перезавантажити гру, щоб отримати нову версію? Незбережений прогрес буде втрачено.',
+          clearAsk: 'Очистити кеш гри? Збереження залишаться, а файли гри завантажаться знову.',
+          cleared: 'Кеш очищено. Перезавантажте сторінку.', clearFail: 'Не вдалося очистити кеш: ',
+          imported: 'Збереження імпортовано. Сторінку буде перезавантажено.', importFail: 'Не вдалося імпортувати: ' }
+      : { menu: 'Menu', install: 'Install as an app', fullscreen: 'Fullscreen (F11)', exportSaves: 'Export saves',
+          importSaves: 'Import saves', clear: 'Clear cache', exit: 'Exit game',
+          update: 'Download new version', updateAsk: 'Reload the game to get the new version? Unsaved progress will be lost.',
+          clearAsk: 'Clear game cache? Saves will remain, game files will download anew.',
+          cleared: 'Cache cleared. Please reload the page.', clearFail: 'Could not clear cache: ',
+          imported: 'Saves imported. The page will reload.', importFail: 'Import failed: ' };
+    $('menubtn').title = T2.menu;
+    $('install').textContent = T2.install;
+    $('fsbtn').textContent = T2.fullscreen;
+    $('export').textContent = T2.exportSaves;
+    $('import').textContent = T2.importSaves;
+    $('clear').textContent = T2.clear;
+    $('exitbtn').textContent = T2.exit;
+    $('update').textContent = T2.update;
+
+    // Service worker: caches the shell and the game files (data/); must control the page before the files are fetched.
+    async function registerWorker() {
+      if (!('serviceWorker' in navigator)) return;
+      // loader.js registers the worker, hands the page to a newer one before the game runs and reloads once if needed
+      // (AlterLoader.workerReady). Registering here and sending SKIP_WAITING raced with it: the engine started, then the
+      // takeover reload cut into the game.
+      try { await window.AlterLoader?.workerReady; } catch (_) {}
+      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (_) {}
+    }
+    registerWorker();
+
+    // Cloud saves (cloud-saves.js): the cloud copy is restored into "vcmi-files" while the data loads; STARTED (the
+    // launcher copies the DB into the engine's FS) waits for it. Never rejects.
+    const cloudReady = window.AlterHomm3CloudSaves ? window.AlterHomm3CloudSaves.prepare(getFilesDB) : Promise.resolve();
+
+    // Drive the launcher state machine: files ready -> load data packs -> start. Its own window stays hidden.
+    let advanced = {};
+    store.subscribe(() => {
+      const ui = store.getState().ui;
+      if (ui.step === 'DATA_SELECT' && ui.vcmiGameFilesReady && !advanced.data) {
+        advanced.data = true;
+        store.dispatch(uiSlice.actions.step('LOADING_DATA'));
+      } else if (ui.step === 'READY_TO_RUN' && !advanced.run) {
+        advanced.run = true;
+        window.__loader.set(T.starting);
+        cloudReady.then(() => store.dispatch(uiSlice.actions.step('STARTED')));
+      }
+    });
+
+    const post = (type) => {
+      if (window.parent !== window) window.parent.postMessage({ source: 'alter-space-game', type }, '*');
+    };
+
+    // The engine's own save hook (Module.fsUpdate) is not called for every save (an autosave never reaches it), so a
+    // save could appear under Saves/ in the engine's FS but never in IndexedDB and be gone after a reload. Mirror that folder into the DB ourselves; the
+    // launcher restores every key of the DB into the FS at startup, so the path is kept as the key.
+    // The same goes for the player's progress kept outside Saves/: config/persistentStorage.json holds the completed
+    // campaigns (completedCampaigns), which mark campaigns as done and unlock the ones that depend on them. Without the
+    // mirror it lived only in the engine's memory and was lost at every reload.
+    const SAVES_DIR = '/home/web_user/.local/share/vcmi/Saves';
+    const PROGRESS_FILES = ['/home/web_user/.config/vcmi/persistentStorage.json'];
+    // The engine tells us when a file is done: we hook its FS. A save is written in hundreds of FS.write calls (an
+    // autosave: ~800 in 40 ms) and is complete only at FS.close, so the file is copied into the DB right then, as one
+    // snapshot taken synchronously; FS.unlink / FS.rename (the "remove unsupported saves" dialog, the save screen)
+    // are carried over the same way. No polling: a pass between two write calls used to store a cut-off .vsgm1 that
+    // VCMI then reported as an unsupported save. Only Saves/ and PROGRESS_FILES are tracked.
+    const tracked = (path) => typeof path === 'string' && (path.startsWith(SAVES_DIR + '/') || PROGRESS_FILES.includes(path));
+    const pending = new Map(); // path -> bytes to store, or null to delete
+    let flushing = null;
+    const flush = async () => {
+      const db = await getFilesDB();
+      const changed = [];
+      while (pending.size) {
+        const [path, bytes] = pending.entries().next().value;
+        pending.delete(path);
+        try {
+          if (bytes) await db.put(path, bytes); else await db.delete(path);
+          changed.push(path);
+        } catch (err) { console.error('save mirror failed', path, err); }
+      }
+      if (changed.length) window.AlterHomm3CloudSaves?.saved(changed);
+    };
+    const queue = (path, bytes) => {
+      pending.set(path, bytes);
+      flushing = (flushing || Promise.resolve()).then(flush).catch(console.error);
+    };
+    const snapshot = (FS, path) => {
+      try {
+        const bytes = FS.readFile(path);
+        if (bytes.length > 0) queue(path, bytes);
+      } catch (err) { console.error('save mirror read failed', path, err); }
+    };
+    const hookFS = (FS) => {
+      if (!FS || FS.__alterMirror) return;
+      FS.__alterMirror = true;
+      const { write, close, unlink, rename } = FS;
+      FS.write = function (stream) {
+        if (stream && tracked(stream.path)) stream.__alterWritten = true;
+        return write.apply(this, arguments);
+      };
+      FS.close = function (stream) {
+        const result = close.apply(this, arguments);
+        if (stream && stream.__alterWritten) { stream.__alterWritten = false; snapshot(FS, stream.path); }
+        return result;
+      };
+      FS.unlink = function (path) {
+        const result = unlink.apply(this, arguments);
+        const full = typeof path === 'string' && path.startsWith('/') ? path : null;
+        if (full && tracked(full)) queue(full, null);
+        return result;
+      };
+      FS.rename = function (from, to) {
+        const result = rename.apply(this, arguments);
+        if (tracked(from)) queue(from, null);
+        if (tracked(to)) snapshot(FS, to);
+        return result;
+      };
+    };
+
+    window.__homm3Started = () => {
+      loadingEl.classList.add('hiding');
+      $('floating').hidden = false;
+      post('ready');
+      hookFS(window.FS);
+      watchFreeze();
+    };
+    // A frozen page cannot report itself: a small thread does it (crash.js, watch()). Same fields as loader.js' beacon;
+    // the build is the installed release, read now, because later nobody could.
+    const watchFreeze = async () => {
+      try {
+        const base = new URL('.', location.href), stage = base.pathname.includes('/stage/') ? '-stage' : '';
+        const installed = await caches.match(new URL('__installed__', base).href).then((r) => r && r.json()).catch(() => null);
+        window.AlterHomm3Crash?.watch({ running: () => !!window.__homm3Running && !crash?.crashed(),
+          url: location.origin + '/__err?' + new URLSearchParams({ g: 'homm-3' + stage, k: 'fatal', v: String(installed?.version || '').slice(0, 20), p: location.pathname, s: 1, w: 1 }) + '&m=' });
+      } catch (_) {}
+    };
+    // The engine crashed (crash.js): a screen instead of a frozen picture, or a notice while the game still runs.
+    const CT = lang === 'uk'
+      ? { crash: 'Гра впала через помилку рушія. Перезавантажте її та продовжте з останнього збереження або автозбереження.',
+          memory: 'Грі забракло пам’яті. Перезавантажте її та продовжте з останнього збереження або автозбереження.',
+          reload: 'Перезавантажити гру', close: 'Закрити',
+          notice: 'У рушії сталася помилка, гра може впасти. Збережіть гру в новий файл і перезавантажте сторінку.' }
+      : { crash: 'The game engine crashed. Reload the game and continue from your latest save or autosave.',
+          memory: 'The game ran out of memory. Reload it and continue from your latest save or autosave.',
+          reload: 'Reload the game', close: 'Close',
+          notice: 'The engine hit an error and the game may crash. Save to a new file and reload the page.' };
+    const notice = $('crash-notice');
+    notice.querySelector('span').textContent = CT.notice;
+    $('crash-reload').textContent = CT.reload;
+    $('crash-close').textContent = CT.close;
+    $('crash-reload').onclick = () => location.reload();
+    $('crash-close').onclick = () => { notice.hidden = true; };
+    const crash = window.AlterHomm3Crash?.attach({
+      running: () => !!window.__homm3Running,
+      frames: () => window.__homm3Frames || 0,
+      report: (text) => window.AlterLoader.reportError('homm-3', text),
+      notice: () => { notice.hidden = false; },
+      screen: ({ memory }) => {
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        notice.hidden = true;
+        $('floating').hidden = true;
+        $('retry').textContent = CT.reload;
+        $('retry').onclick = () => location.reload();
+        $('stat').textContent = memory ? CT.memory : CT.crash;
+        loadingEl.setAttribute('data-error', 'true');
+        loadingEl.classList.remove('hiding');
+      },
+    });
+
+    // The engine's own "Exit" (main menu) or the menu entry: leave the page or offer to play again.
+    window.__homm3Exit = () => {
+      if (crash?.crashed()) return; // a crash ends in exit() too: keep its screen
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      $('floating').hidden = true;
+      $('retry').textContent = T.again;
+      $('retry').onclick = () => location.reload();
+      loadingEl.setAttribute('data-error', 'true');
+      loadingEl.classList.remove('hiding');
+      $('stat').textContent = T.finished;
+    };
+    $('retry').onclick = () => location.reload();
+
+    // Menu
+    const floating = $('floating');
+    const setMenu = (open) => {
+      floating.classList.toggle('open', open);
+      $('menubtn').setAttribute('aria-expanded', String(open));
+    };
+    $('menubtn').onclick = (e) => { e.stopPropagation(); setMenu(!floating.classList.contains('open')); };
+    $('menu').addEventListener('click', () => setMenu(false));
+    document.addEventListener('click', (e) => { if (!floating.contains(e.target)) setMenu(false); });
+    // F9 opens the menu (checklist), Escape closes it without reaching the game.
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'F9') { e.preventDefault(); setMenu(!floating.classList.contains('open')); }
+      else if (e.key === 'Escape' && floating.classList.contains('open')) { setMenu(false); e.stopPropagation(); }
+    }, true);
+
+    // Cheats (games/shared/cheats.js): the game's codes, typed into its chat on the adventure map (Tab, the code, Enter).
+    // The codes act on the selected hero.
+    const cheats = AlterCheats.attach({
+      menu: $('menu'), before: $('clear'), lang,
+      focusGame: () => { const canvas = document.querySelector('canvas'); try { (canvas || window).focus(); } catch (_) {} },
+      // SDL in this page reads keys on the document and typed text from keypress events
+      type: (code) => AlterCheats.typeKeys('{Tab}{wait:500}' + code + '{Enter}', { target: document, keypress: true }),
+      note: { uk: 'Працюють на мапі пригод (для вибраного героя) у грі на одного гравця.',
+        en: 'They work on the adventure map (for the selected hero) in a single-player game.' },
+      cheats: [
+        ['nwcthereisnospoon', 'Усі заклинання й 999 мани', 'All spells and 999 mana'],
+        ['nwcnebuchadnezzar', 'Безмежний рух героя', 'Unlimited hero movement'],
+        ['nwcneo', 'Наступний рівень героя', 'Hero level up'],
+        ['nwctheconstruct', 'Золото й ресурси', 'Gold and resources'],
+        ['nwctrinity', 'Архангели в армію', 'Archangels to the army'],
+        ['nwcagents', 'Чорні лицарі в армію', 'Black Knights to the army'],
+        ['nwclotsofguns', 'Бойові машини', 'War machines'],
+        ['nwcmorpheus', 'Найвищий бойовий дух', 'Maximum morale'],
+        ['nwcfollowthewhiterabbit', 'Найвища удача', 'Maximum luck'],
+        ['nwcwhatisthematrix', 'Уся мапа', 'Reveal the map'],
+        ['nwcoracle', 'Уся мапа-головоломка', 'Reveal the puzzle map'],
+        ['nwcredpill', 'Перемога', 'Win the scenario'],
+      ],
+    });
+
+    if (!document.documentElement.requestFullscreen) $('fsbtn').hidden = true;
+    $('fsbtn').onclick = () => {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else document.documentElement.requestFullscreen?.()?.catch(() => {});
+    };
+
+    $('exitbtn').onclick = () => {
+      AlterLoader.exitGame();
+    };
+
+    // Saves live in the launcher's IndexedDB ("vcmi-files"); export/import as a zip, like the launcher's own buttons.
+    $('export').onclick = async () => {
+      const zip = new ZipWriter(new BlobWriter('application/zip'), { bufferedWrite: true, level: 0 });
+      const db = await getFilesDB();
+      await db.forEach((key, bytes) => { if (bytes.length > 0) zip.add(key, new Uint8ArrayReader(bytes)); });
+      const url = URL.createObjectURL(await zip.close());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'homm-3-saves.zip';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    };
+    $('import').onclick = () => $('importfile').click();
+    $('importfile').onchange = async (e) => {
+      const file = e.currentTarget.files && e.currentTarget.files[0];
+      if (!file) return;
+      try {
+        const reader = new ZipReader(new BlobReader(file));
+        const db = await getFilesDB();
+        for await (const entry of reader.getEntriesGenerator()) {
+          if (entry.directory || !entry.getData || entry.filename.startsWith('__MACOSX')) continue;
+          const bytes = await entry.getData(new Uint8ArrayWriter());
+          await db.put(entry.filename[0] === '/' ? entry.filename : '/' + entry.filename, bytes);
+        }
+        alert(T2.imported);
+        location.reload();
+      } catch (err) {
+        alert(T2.importFail + (err?.message || err));
+      }
+    };
+
+    // A newer build is on the server (see AlterLoader.watchUpdate in loader.js): offer to reload into it.
+    window.AlterLoader?.watchUpdate(() => { $('update').hidden = false; });
+    $('update').onclick = () => {
+      if (confirm(T2.updateAsk)) window.AlterLoader.applyUpdate();
+    };
+
+    $('clear').onclick = async () => {
+      if (!confirm(T2.clearAsk)) return;
+      try {
+        await window.AlterLoader?.clearCache('homm-3', 'sw.js');
+        alert(T2.cleared);
+        location.reload();
+      } catch (err) {
+        alert(T2.clearFail + (err?.message || err));
+      }
+    };
+
+    let installPrompt = null;
+    window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); installPrompt = event; $('install').hidden = false; });
+    window.addEventListener('appinstalled', () => { installPrompt = null; $('install').hidden = true; });
+    $('install').onclick = async () => {
+      if (!installPrompt) return;
+      const prompt = installPrompt;
+      installPrompt = null;
+      $('install').hidden = true;
+      await prompt.prompt();
+      await prompt.userChoice;
+    };
+  </script>
+</body>
+</html>
